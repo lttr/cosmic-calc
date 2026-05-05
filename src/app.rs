@@ -84,19 +84,24 @@ impl cosmic::Application for AppModel {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let space_xs = cosmic::theme::spacing().space_xs;
-        let space_s = cosmic::theme::spacing().space_s;
+        let spacing = cosmic::theme::spacing();
+        let space_xxs = spacing.space_xxs;
+        let space_s = spacing.space_s;
+        let space_l = spacing.space_l;
 
-        let mut hist_col = widget::column::with_capacity(self.history.len().saturating_mul(2))
-            .spacing(space_xs)
+        let mut hist_col = widget::column::with_capacity(self.history.len())
+            .spacing(space_l)
             .width(Length::Fill);
 
         for (i, e) in self.history.iter().enumerate() {
             let highlighted = self.browse == Some(i);
             let marker = if highlighted { "▸ " } else { "  " };
-            hist_col = hist_col
+            let block = widget::column::with_capacity(2)
                 .push(widget::text(format!("{marker}{}", e.expr)).size(16.0))
-                .push(widget::text::title4(format!("  = {}", e.result)));
+                .push(widget::text::title4(format!("  = {}", e.result)))
+                .spacing(space_xxs)
+                .width(Length::Fill);
+            hist_col = hist_col.push(block);
         }
 
         let history_scroll = widget::scrollable(
