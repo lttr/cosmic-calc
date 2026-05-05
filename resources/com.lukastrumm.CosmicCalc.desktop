@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Cosmic Calc
+Comment=Keyboard-driven expression calculator for COSMIC
+Type=Application
+Icon=com.lukastrumm.CosmicCalc
+Exec=cosmic-calc %F
+Terminal=false
+StartupNotify=true
+Categories=Utility;Calculator;COSMIC
+Keywords=calculator;math;expression;
+MimeType=

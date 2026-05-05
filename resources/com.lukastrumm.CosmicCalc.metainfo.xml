@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.lukastrumm.CosmicCalc</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0</project_license>
+  <name>Cosmic Calc</name>
+  <summary>Keyboard-driven expression calculator for COSMIC</summary>
+  <icon type="remote" width="64" height="64" scale="1">
+    https://github.com/lukastrumm/cosmic-calc/raw/main/resources/icons/hicolor/scalable/apps/icon.svg
+  </icon>
+  <url type="vcs-browser">https://github.com/lukastrumm/cosmic-calc</url>
+  <launchable type="desktop-id">com.lukastrumm.CosmicCalc.desktop</launchable>
+  <provides>
+    <id>com.lukastrumm.CosmicCalc</id>
+    <binaries>
+      <binary>cosmic-calc</binary>
+    </binaries>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+  <categories>
+    <category>Utility</category>
+    <category>Calculator</category>
+    <category>COSMIC</category>
+  </categories>
+  <keywords>
+    <keyword>calculator</keyword>
+    <keyword>math</keyword>
+    <keyword>expression</keyword>
+  </keywords>
+  <content_rating type="oars-1.1" />
+</component>

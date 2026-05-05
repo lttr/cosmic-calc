@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use cosmic::iced::keyboard::key::{Key, Named};
+use cosmic::iced::{Event, Length, Subscription, event, keyboard, window};
+use cosmic::prelude::*;
+use cosmic::widget::{self, text_input};
+
+#[derive(Clone, Debug)]
+struct Entry {
+    expr: String,
+    result: String,
+}
+
+pub struct AppModel {
+    core: cosmic::Core,
+    input: String,
+    history: Vec<Entry>,
+    /// `Some(i)` while browsing history with arrow keys; `None` while typing fresh input.
+    browse: Option<usize>,
+    input_id: widget::Id,
+}
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Input(String),
+    Submit(String),
+    HistoryUp,
+    HistoryDown,
+    FocusInput,
+}
+
+const ALLOWED: &str = "0123456789.+-*/()%^ \t";
+
+fn sanitize(s: &str) -> String {
+    s.chars().filter(|c| ALLOWED.contains(*c)).collect()
+}
+
+impl cosmic::Application for AppModel {
+    type Executor = cosmic::executor::Default;
+    type Flags = ();
+    type Message = Message;
+
+    const APP_ID: &'static str = "com.lukastrumm.CosmicCalc";
+
+    fn core(&self) -> &cosmic::Core {
+        &self.core
+    }
+
+    fn core_mut(&mut self) -> &mut cosmic::Core {
+        &mut self.core
+    }
+
+    fn init(core: cosmic::Core, _flags: ()) -> (Self, Task<cosmic::Action<Message>>) {
+        let input_id = widget::Id::unique();
+        let app = AppModel {
+            core,
+            input: String::new(),
+            history: Vec::new(),
+            browse: None,
+            input_id: input_id.clone(),
+        };
+        let task = text_input::focus(input_id).map(cosmic::Action::App);
+        (app, task)
+    }
+
+    fn view(&self) -> Element<'_, Message> {
+        let space_xs = cosmic::theme::spacing().space_xs;
+        let space_s = cosmic::theme::spacing().space_s;
+
+        let mut hist_col = widget::column::with_capacity(self.history.len().saturating_mul(2))
+            .spacing(space_xs)
+            .width(Length::Fill);
+
+        for (i, e) in self.history.iter().enumerate() {
+            let highlighted = self.browse == Some(i);
+            let marker = if highlighted { "▸ " } else { "  " };
+            hist_col = hist_col
+                .push(widget::text::body(format!("{marker}{}", e.expr)))
+                .push(widget::text::title4(format!("  = {}", e.result)));
+        }
+
+        let history_scroll = widget::scrollable(
+            widget::container(hist_col)
+                .width(Length::Fill)
+                .padding(space_s),
+        )
+        .height(Length::Fill)
+        .width(Length::Fill);
+
+        let input_field = widget::inline_input("", &self.input)
+            .id(self.input_id.clone())
+            .on_input(Message::Input)
+            .on_submit(Message::Submit)
+            .size(32.0)
+            .padding(space_s)
+            .width(Length::Fill);
+
+        widget::column::with_capacity(2)
+            .push(history_scroll)
+            .push(input_field)
+            .spacing(space_s)
+            .padding(space_s)
+            .into()
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        event::listen_with(|ev, _status, _window| match ev {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::ArrowUp),
+                ..
+            }) => Some(Message::HistoryUp),
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::ArrowDown),
+                ..
+            }) => Some(Message::HistoryDown),
+            Event::Window(window::Event::Opened { .. } | window::Event::Focused) => {
+                Some(Message::FocusInput)
+            }
+            _ => None,
+        })
+    }
+
+    fn update(&mut self, message: Message) -> Task<cosmic::Action<Message>> {
+        match message {
+            Message::FocusInput => {
+                return text_input::focus(self.input_id.clone()).map(cosmic::Action::App);
+            }
+            Message::Input(s) => {
+                self.input = sanitize(&s);
+                self.browse = None;
+            }
+            Message::Submit(s) => {
+                let expr = sanitize(&s);
+                let expr = expr.trim().to_string();
+                if expr.is_empty() {
+                    return Task::none();
+                }
+                let result = match meval::eval_str(&expr) {
+                    Ok(v) => format_num(v),
+                    Err(e) => format!("error: {e}"),
+                };
+                self.history.push(Entry { expr, result });
+                self.input.clear();
+                self.browse = None;
+            }
+            Message::HistoryUp => {
+                if self.history.is_empty() {
+                    return Task::none();
+                }
+                let new_idx = match self.browse {
+                    None => self.history.len() - 1,
+                    Some(0) => 0,
+                    Some(i) => i - 1,
+                };
+                self.browse = Some(new_idx);
+                self.input = self.history[new_idx].expr.clone();
+                return text_input::move_cursor_to_end(self.input_id.clone())
+                    .map(cosmic::Action::App);
+            }
+            Message::HistoryDown => {
+                if let Some(i) = self.browse {
+                    if i + 1 >= self.history.len() {
+                        self.browse = None;
+                        self.input.clear();
+                    } else {
+                        self.browse = Some(i + 1);
+                        self.input = self.history[i + 1].expr.clone();
+                        return text_input::move_cursor_to_end(self.input_id.clone())
+                            .map(cosmic::Action::App);
+                    }
+                }
+            }
+        }
+        Task::none()
+    }
+}
+
+fn format_num(v: f64) -> String {
+    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e16 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
