@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use cosmic::iced::keyboard::key::{Key, Named};
+use cosmic::iced::keyboard::Location;
 use cosmic::iced::{Event, Length, Subscription, event, keyboard, window};
 use cosmic::prelude::*;
 use cosmic::widget::{self, text_input};
@@ -29,10 +30,19 @@ pub enum Message {
     FocusInput,
 }
 
-const ALLOWED: &str = "0123456789.+-*/()%^ \t";
+const ALLOWED: &str = "0123456789.,+-*/()%^ \t";
 
 fn sanitize(s: &str) -> String {
     s.chars().filter(|c| ALLOWED.contains(*c)).collect()
+}
+
+fn normalize_for_eval(s: &str) -> String {
+    let s = s.replace(',', ".");
+    let trimmed = s.trim_start();
+    match trimmed.chars().next() {
+        Some('+' | '*' | '/' | '^' | '%') => format!("0{trimmed}"),
+        _ => trimmed.to_string(),
+    }
 }
 
 impl cosmic::Application for AppModel {
@@ -52,15 +62,25 @@ impl cosmic::Application for AppModel {
 
     fn init(core: cosmic::Core, _flags: ()) -> (Self, Task<cosmic::Action<Message>>) {
         let input_id = widget::Id::unique();
-        let app = AppModel {
+        let mut app = AppModel {
             core,
             input: String::new(),
             history: Vec::new(),
             browse: None,
             input_id: input_id.clone(),
         };
-        let task = text_input::focus(input_id).map(cosmic::Action::App);
+        let title_task = if let Some(id) = app.core.main_window_id() {
+            app.set_window_title("Cosmic Calc".to_string(), id)
+        } else {
+            Task::none()
+        };
+        let focus_task = text_input::focus(input_id).map(cosmic::Action::App);
+        let task = Task::batch([title_task, focus_task]);
         (app, task)
+    }
+
+    fn header_center(&self) -> Vec<Element<'_, Self::Message>> {
+        vec![widget::text::heading("Cosmic Calc").into()]
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -75,7 +95,7 @@ impl cosmic::Application for AppModel {
             let highlighted = self.browse == Some(i);
             let marker = if highlighted { "▸ " } else { "  " };
             hist_col = hist_col
-                .push(widget::text::body(format!("{marker}{}", e.expr)))
+                .push(widget::text(format!("{marker}{}", e.expr)).size(16.0))
                 .push(widget::text::title4(format!("  = {}", e.result)));
         }
 
@@ -91,13 +111,15 @@ impl cosmic::Application for AppModel {
             .id(self.input_id.clone())
             .on_input(Message::Input)
             .on_submit(Message::Submit)
-            .size(32.0)
+            .size(28.0)
             .padding(space_s)
             .width(Length::Fill);
 
         widget::column::with_capacity(2)
             .push(history_scroll)
             .push(input_field)
+            .width(Length::Fill)
+            .height(Length::Fill)
             .spacing(space_s)
             .padding(space_s)
             .into()
@@ -107,15 +129,15 @@ impl cosmic::Application for AppModel {
         event::listen_with(|ev, _status, _window| match ev {
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(Named::ArrowUp),
+                location: Location::Standard,
                 ..
             }) => Some(Message::HistoryUp),
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(Named::ArrowDown),
+                location: Location::Standard,
                 ..
             }) => Some(Message::HistoryDown),
-            Event::Window(window::Event::Opened { .. } | window::Event::Focused) => {
-                Some(Message::FocusInput)
-            }
+            Event::Window(window::Event::Opened { .. }) => Some(Message::FocusInput),
             _ => None,
         })
     }
@@ -135,7 +157,7 @@ impl cosmic::Application for AppModel {
                 if expr.is_empty() {
                     return Task::none();
                 }
-                let result = match meval::eval_str(&expr) {
+                let result = match meval::eval_str(normalize_for_eval(&expr)) {
                     Ok(v) => format_num(v),
                     Err(e) => format!("error: {e}"),
                 };
