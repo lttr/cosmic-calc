@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use cosmic::iced::alignment::Vertical;
 use cosmic::iced::keyboard::key::{Key, Named};
 use cosmic::iced::keyboard::Location;
+use cosmic::iced::widget::scrollable;
 use cosmic::iced::{Event, Length, Subscription, event, keyboard, window};
 use cosmic::prelude::*;
 use cosmic::widget::{self, text_input};
@@ -21,6 +23,7 @@ pub struct AppModel {
     /// `Some(i)` while browsing history with arrow keys; `None` while typing fresh input.
     browse: Option<usize>,
     input_id: widget::Id,
+    history_id: widget::Id,
 }
 
 #[derive(Clone, Debug)]
@@ -41,7 +44,9 @@ fn sanitize(s: &str) -> String {
 
 fn normalize_for_eval(s: &str) -> String {
     let s = s.replace(',', ".");
-    let trimmed = s.trim_start();
+    let trimmed = s
+        .trim()
+        .trim_end_matches(|c: char| matches!(c, '+' | '-' | '*' | '/' | '^' | '%'));
     match trimmed.chars().next() {
         Some('+' | '*' | '/' | '^' | '%') => format!("0{trimmed}"),
         _ => trimmed.to_string(),
@@ -65,12 +70,14 @@ impl cosmic::Application for AppModel {
 
     fn init(core: cosmic::Core, _flags: ()) -> (Self, Task<cosmic::Action<Message>>) {
         let input_id = widget::Id::unique();
+        let history_id = widget::Id::unique();
         let mut app = AppModel {
             core,
             input: String::new(),
             history: Vec::new(),
             browse: None,
             input_id: input_id.clone(),
+            history_id,
         };
         let title_task = if let Some(id) = app.core.main_window_id() {
             app.set_window_title("Cosmic Calc".to_string(), id)
@@ -126,8 +133,11 @@ impl cosmic::Application for AppModel {
         let history_scroll = widget::scrollable(
             widget::container(hist_col)
                 .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(Vertical::Bottom)
                 .padding(space_s),
         )
+        .id(self.history_id.clone())
         .height(Length::Fill)
         .width(Length::Fill);
 
@@ -176,18 +186,33 @@ impl cosmic::Application for AppModel {
                 self.browse = None;
             }
             Message::Submit(s) => {
-                let expr = sanitize(&s);
-                let expr = expr.trim().to_string();
+                let expr = sanitize(&s).trim().to_string();
                 if expr.is_empty() {
                     return Task::none();
                 }
-                let result = match meval::eval_str(normalize_for_eval(&expr)) {
-                    Ok(v) => format_num(v),
-                    Err(e) => format!("error: {e}"),
-                };
-                self.history.push(Entry { expr, result });
-                self.input.clear();
-                self.browse = None;
+                let normalized = normalize_for_eval(&expr);
+                if normalized.is_empty() {
+                    return Task::none();
+                }
+                match meval::eval_str(&normalized) {
+                    Ok(v) => {
+                        self.history.push(Entry {
+                            expr,
+                            result: format_num(v),
+                        });
+                        self.input.clear();
+                        self.browse = None;
+                        return scrollable::snap_to(
+                            self.history_id.clone(),
+                            scrollable::RelativeOffset::END.into(),
+                        )
+                        .map(cosmic::Action::App);
+                    }
+                    Err(_) => {
+                        // Incomplete or invalid expression: keep the input intact
+                        // for editing and don't pollute the history with errors.
+                    }
+                }
             }
             Message::HistoryUp => {
                 if self.history.is_empty() {
