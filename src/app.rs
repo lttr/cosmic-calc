@@ -6,6 +6,8 @@ use cosmic::iced::{Event, Length, Subscription, event, keyboard, window};
 use cosmic::prelude::*;
 use cosmic::widget::{self, text_input};
 
+const APP_ICON: &[u8] = include_bytes!("../resources/icons/hicolor/scalable/apps/icon.svg");
+
 #[derive(Clone, Debug)]
 struct Entry {
     expr: String,
@@ -28,6 +30,7 @@ pub enum Message {
     HistoryUp,
     HistoryDown,
     FocusInput,
+    CopyResult(usize),
 }
 
 const ALLOWED: &str = "0123456789.,+-*/()%^ \t";
@@ -79,6 +82,16 @@ impl cosmic::Application for AppModel {
         (app, task)
     }
 
+    fn header_start(&self) -> Vec<Element<'_, Self::Message>> {
+        vec![
+            widget::icon::from_svg_bytes(APP_ICON)
+                .symbolic(false)
+                .icon()
+                .size(24)
+                .into(),
+        ]
+    }
+
     fn header_center(&self) -> Vec<Element<'_, Self::Message>> {
         vec![widget::text::heading("Cosmic Calc").into()]
     }
@@ -96,9 +109,15 @@ impl cosmic::Application for AppModel {
         for (i, e) in self.history.iter().enumerate() {
             let highlighted = self.browse == Some(i);
             let marker = if highlighted { "▸ " } else { "  " };
+            let result_btn = widget::button::custom(
+                widget::text::title4(format!("  = {}", e.result)).width(Length::Shrink),
+            )
+            .class(cosmic::theme::Button::Link)
+            .on_press(Message::CopyResult(i))
+            .padding(0);
             let block = widget::column::with_capacity(2)
                 .push(widget::text(format!("{marker}{}", e.expr)).size(16.0))
-                .push(widget::text::title4(format!("  = {}", e.result)))
+                .push(result_btn)
                 .spacing(space_xxs)
                 .width(Length::Fill);
             hist_col = hist_col.push(block);
@@ -183,6 +202,13 @@ impl cosmic::Application for AppModel {
                 self.input = self.history[new_idx].expr.clone();
                 return text_input::move_cursor_to_end(self.input_id.clone())
                     .map(cosmic::Action::App);
+            }
+            Message::CopyResult(i) => {
+                if let Some(e) = self.history.get(i) {
+                    return cosmic::iced::clipboard::write::<cosmic::Action<Message>>(
+                        e.result.clone(),
+                    );
+                }
             }
             Message::HistoryDown => {
                 if let Some(i) = self.browse {
