@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 mod app;
+mod currency;
 
 fn main() -> cosmic::iced::Result {
     let settings = cosmic::app::Settings::default()

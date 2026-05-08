@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use std::collections::{HashMap, HashSet};
+
 use cosmic::iced::alignment::Vertical;
 use cosmic::iced::keyboard::key::{Key, Named};
 use cosmic::iced::keyboard::Location;
@@ -7,6 +9,8 @@ use cosmic::iced::widget::scrollable;
 use cosmic::iced::{Event, Length, Subscription, event, keyboard, window};
 use cosmic::prelude::*;
 use cosmic::widget::{self, text_input};
+
+use crate::currency::{self, Conversion};
 
 const APP_ICON: &[u8] = include_bytes!("../resources/icons/hicolor/scalable/apps/icon.svg");
 
@@ -24,6 +28,9 @@ pub struct AppModel {
     browse: Option<usize>,
     input_id: widget::Id,
     history_id: widget::Id,
+    rates: currency::Cache,
+    inflight: HashSet<String>,
+    pending: Vec<Conversion>,
 }
 
 #[derive(Clone, Debug)]
@@ -34,9 +41,11 @@ pub enum Message {
     HistoryDown,
     FocusInput,
     CopyResult(usize),
+    RatesFetched(String, Result<HashMap<String, f64>, String>),
 }
 
-const ALLOWED: &str = "0123456789.,+-*/()%^ \t";
+const ALLOWED: &str =
+    "0123456789.,+-*/()%^ \tabcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 fn sanitize(s: &str) -> String {
     s.chars().filter(|c| ALLOWED.contains(*c)).collect()
@@ -50,6 +59,16 @@ fn normalize_for_eval(s: &str) -> String {
     match trimmed.chars().next() {
         Some('+' | '*' | '/' | '^' | '%') => format!("0{trimmed}"),
         _ => trimmed.to_string(),
+    }
+}
+
+impl AppModel {
+    fn scroll_history_end(&self) -> Task<cosmic::Action<Message>> {
+        scrollable::snap_to(
+            self.history_id.clone(),
+            scrollable::RelativeOffset::END.into(),
+        )
+        .map(cosmic::Action::App)
     }
 }
 
@@ -78,6 +97,9 @@ impl cosmic::Application for AppModel {
             browse: None,
             input_id: input_id.clone(),
             history_id,
+            rates: currency::load_cache(),
+            inflight: HashSet::new(),
+            pending: Vec::new(),
         };
         let title_task = if let Some(id) = app.core.main_window_id() {
             app.set_window_title("Cosmic Calc".to_string(), id)
@@ -190,6 +212,41 @@ impl cosmic::Application for AppModel {
                 if expr.is_empty() {
                     return Task::none();
                 }
+
+                if let Some(conv) = currency::parse(&expr) {
+                    if conv.from == conv.to {
+                        self.history.push(Entry {
+                            expr: expr.clone(),
+                            result: currency::format_amount(conv.amount, &conv.to),
+                        });
+                        self.input.clear();
+                        self.browse = None;
+                        return self.scroll_history_end();
+                    }
+                    if let Some(rates) = currency::lookup(&self.rates, &conv.from) {
+                        if let Some(rate) = rates.get(&conv.to) {
+                            let value = conv.amount * rate;
+                            self.history.push(Entry {
+                                expr: expr.clone(),
+                                result: currency::format_amount(value, &conv.to),
+                            });
+                            self.input.clear();
+                            self.browse = None;
+                            return self.scroll_history_end();
+                        }
+                    }
+                    self.pending.push(conv.clone());
+                    self.input.clear();
+                    self.browse = None;
+                    if self.inflight.insert(conv.from.clone()) {
+                        let base = conv.from.clone();
+                        return Task::perform(currency::fetch_base(base.clone()), move |r| {
+                            cosmic::Action::App(Message::RatesFetched(base.clone(), r))
+                        });
+                    }
+                    return Task::none();
+                }
+
                 let normalized = normalize_for_eval(&expr);
                 if normalized.is_empty() {
                     return Task::none();
@@ -202,15 +259,51 @@ impl cosmic::Application for AppModel {
                         });
                         self.input.clear();
                         self.browse = None;
-                        return scrollable::snap_to(
-                            self.history_id.clone(),
-                            scrollable::RelativeOffset::END.into(),
-                        )
-                        .map(cosmic::Action::App);
+                        return self.scroll_history_end();
                     }
                     Err(_) => {
                         // Incomplete or invalid expression: keep the input intact
                         // for editing and don't pollute the history with errors.
+                    }
+                }
+            }
+            Message::RatesFetched(base, result) => {
+                self.inflight.remove(&base);
+                match result {
+                    Ok(rates) => {
+                        currency::insert(&mut self.rates, base.clone(), rates);
+                        currency::save_cache(&self.rates);
+                        let prev = std::mem::take(&mut self.pending);
+                        let mut any = false;
+                        for c in prev {
+                            if c.from != base {
+                                self.pending.push(c);
+                                continue;
+                            }
+                            let rate_opt = self
+                                .rates
+                                .get(&c.from)
+                                .and_then(|cb| cb.rates.get(&c.to).copied());
+                            if let Some(rate) = rate_opt {
+                                let value = c.amount * rate;
+                                self.history.push(Entry {
+                                    expr: c.raw,
+                                    result: currency::format_amount(value, &c.to),
+                                });
+                                any = true;
+                            }
+                        }
+                        if any {
+                            return self.scroll_history_end();
+                        }
+                    }
+                    Err(_) => {
+                        if self.input.is_empty() {
+                            if let Some(c) = self.pending.iter().rev().find(|c| c.from == base) {
+                                self.input = c.raw.clone();
+                            }
+                        }
+                        self.pending.retain(|c| c.from != base);
                     }
                 }
             }
