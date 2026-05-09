@@ -70,6 +70,15 @@ impl AppModel {
         )
         .map(cosmic::Action::App)
     }
+
+    fn after_submit(&mut self, prefill: &str) -> Task<cosmic::Action<Message>> {
+        self.input = prefill.to_string();
+        self.browse = None;
+        Task::batch([
+            self.scroll_history_end(),
+            text_input::move_cursor_to_end(self.input_id.clone()).map(cosmic::Action::App),
+        ])
+    }
 }
 
 impl cosmic::Application for AppModel {
@@ -215,24 +224,22 @@ impl cosmic::Application for AppModel {
 
                 if let Some(conv) = currency::parse(&expr) {
                     if conv.from == conv.to {
+                        let result = currency::format_amount(conv.amount, &conv.to);
                         self.history.push(Entry {
                             expr: expr.clone(),
-                            result: currency::format_amount(conv.amount, &conv.to),
+                            result: result.clone(),
                         });
-                        self.input.clear();
-                        self.browse = None;
-                        return self.scroll_history_end();
+                        return self.after_submit(&result);
                     }
                     if let Some(rates) = currency::lookup(&self.rates, &conv.from) {
                         if let Some(rate) = rates.get(&conv.to) {
                             let value = conv.amount * rate;
+                            let result = currency::format_amount(value, &conv.to);
                             self.history.push(Entry {
                                 expr: expr.clone(),
-                                result: currency::format_amount(value, &conv.to),
+                                result: result.clone(),
                             });
-                            self.input.clear();
-                            self.browse = None;
-                            return self.scroll_history_end();
+                            return self.after_submit(&result);
                         }
                     }
                     self.pending.push(conv.clone());
@@ -253,13 +260,12 @@ impl cosmic::Application for AppModel {
                 }
                 match meval::eval_str(&normalized) {
                     Ok(v) => {
+                        let result = format_num(v);
                         self.history.push(Entry {
                             expr,
-                            result: format_num(v),
+                            result: result.clone(),
                         });
-                        self.input.clear();
-                        self.browse = None;
-                        return self.scroll_history_end();
+                        return self.after_submit(&result);
                     }
                     Err(_) => {
                         // Incomplete or invalid expression: keep the input intact
@@ -274,7 +280,7 @@ impl cosmic::Application for AppModel {
                         currency::insert(&mut self.rates, base.clone(), rates);
                         currency::save_cache(&self.rates);
                         let prev = std::mem::take(&mut self.pending);
-                        let mut any = false;
+                        let mut last_result: Option<String> = None;
                         for c in prev {
                             if c.from != base {
                                 self.pending.push(c);
@@ -286,15 +292,16 @@ impl cosmic::Application for AppModel {
                                 .and_then(|cb| cb.rates.get(&c.to).copied());
                             if let Some(rate) = rate_opt {
                                 let value = c.amount * rate;
+                                let result = currency::format_amount(value, &c.to);
                                 self.history.push(Entry {
                                     expr: c.raw,
-                                    result: currency::format_amount(value, &c.to),
+                                    result: result.clone(),
                                 });
-                                any = true;
+                                last_result = Some(result);
                             }
                         }
-                        if any {
-                            return self.scroll_history_end();
+                        if let Some(r) = last_result {
+                            return self.after_submit(&r);
                         }
                     }
                     Err(_) => {
