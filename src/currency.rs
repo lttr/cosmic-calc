@@ -172,11 +172,14 @@ pub async fn fetch_base(base: String) -> Result<HashMap<String, f64>, String> {
     Ok(rates)
 }
 
-pub fn format_amount(v: f64, code: &str) -> String {
-    let num = if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e16 {
+pub fn format_num_only(v: f64) -> String {
+    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e16 {
         format!("{}", v as i64)
     } else {
         format!("{:.2}", v)
-    };
-    format!("{num} {code}")
+    }
+}
+
+pub fn format_amount(v: f64, code: &str) -> String {
+    format!("{} {}", format_num_only(v), code)
 }

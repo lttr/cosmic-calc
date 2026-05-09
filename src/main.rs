@@ -5,7 +5,7 @@ mod currency;
 
 fn main() -> cosmic::iced::Result {
     let settings = cosmic::app::Settings::default()
-        .size(cosmic::iced::Size::new(420.0, 640.0))
+        .size(cosmic::iced::Size::new(420.0, 512.0))
         .size_limits(
             cosmic::iced::Limits::NONE
                 .min_width(280.0)

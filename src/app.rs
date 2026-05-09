@@ -224,22 +224,20 @@ impl cosmic::Application for AppModel {
 
                 if let Some(conv) = currency::parse(&expr) {
                     if conv.from == conv.to {
-                        let result = currency::format_amount(conv.amount, &conv.to);
                         self.history.push(Entry {
                             expr: expr.clone(),
-                            result: result.clone(),
+                            result: currency::format_amount(conv.amount, &conv.to),
                         });
-                        return self.after_submit(&result);
+                        return self.after_submit(&currency::format_num_only(conv.amount));
                     }
                     if let Some(rates) = currency::lookup(&self.rates, &conv.from) {
                         if let Some(rate) = rates.get(&conv.to) {
                             let value = conv.amount * rate;
-                            let result = currency::format_amount(value, &conv.to);
                             self.history.push(Entry {
                                 expr: expr.clone(),
-                                result: result.clone(),
+                                result: currency::format_amount(value, &conv.to),
                             });
-                            return self.after_submit(&result);
+                            return self.after_submit(&currency::format_num_only(value));
                         }
                     }
                     self.pending.push(conv.clone());
@@ -292,12 +290,11 @@ impl cosmic::Application for AppModel {
                                 .and_then(|cb| cb.rates.get(&c.to).copied());
                             if let Some(rate) = rate_opt {
                                 let value = c.amount * rate;
-                                let result = currency::format_amount(value, &c.to);
                                 self.history.push(Entry {
                                     expr: c.raw,
-                                    result: result.clone(),
+                                    result: currency::format_amount(value, &c.to),
                                 });
-                                last_result = Some(result);
+                                last_result = Some(currency::format_num_only(value));
                             }
                         }
                         if let Some(r) = last_result {
