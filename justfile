@@ -9,9 +9,12 @@ appdata := appid + '.metainfo.xml'
 desktop := appid + '.desktop'
 icon-svg := appid + '.svg'
 
+cli-name := 'calc'
+
 base-dir := absolute_path(clean(rootdir / prefix))
 appdata-dst := base-dir / 'share' / 'appdata' / appdata
 bin-dst := base-dir / 'bin' / name
+cli-bin-dst := base-dir / 'bin' / cli-name
 desktop-dst := base-dir / 'share' / 'applications' / desktop
 icons-dst := base-dir / 'share' / 'icons' / 'hicolor'
 icon-svg-dst := icons-dst / 'scalable' / 'apps'
@@ -40,3 +43,20 @@ install:
 
 uninstall:
     rm {{bin-dst}} {{desktop-dst}} {{appdata-dst}} {{ icon-svg-dst / icon-svg }}
+
+build-cli *args:
+    cargo build --release --locked --bin {{cli-name}} {{args}}
+
+install-cli: build-cli
+    install -Dm0755 {{ cargo-target-dir / 'release' / cli-name }} {{cli-bin-dst}}
+
+uninstall-cli:
+    rm {{cli-bin-dst}}
+
+user-bin-dst := home_directory() / '.local' / 'bin' / cli-name
+
+install-cli-user: build-cli
+    install -Dm0755 {{ cargo-target-dir / 'release' / cli-name }} {{user-bin-dst}}
+
+uninstall-cli-user:
+    rm {{user-bin-dst}}
